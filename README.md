@@ -1,308 +1,352 @@
-# VSDBabySoC 
-A structured, end-to-end documentation + tutorial hybrid resource for learning and practicing the RTL → Netlist → Timing → Physical Design flow using a compact SoC that integrates:
-- A lightweight RISC-V core  
-- A basic PLL model  
-- A 10-bit DAC block  
-- A minimal SoC wrapper for simulation and synthesis  
-- A clean folder structure suitable for OpenROAD flows  
+##  BabySoC: A Comprehensive RISC-V System-on-Chip Design Flow
 
-This repository aims to serve as a **complete practical guide**, combining technical clarity with step-by-step execution instructions so learners can use it as both documentation and a workflow manual.
+###  Guide for Viewers: Adjusting Directory Paths
+
+The path used throughout this guide is set to: `/home/rushi14/VSDBabySoC`.
+
+If your project is located elsewhere (e.g., `/home/user/vlsi_projects/VSDBabySoC`), you must **replace** all instances of `/home/rushi14/VSDBabySoC` and its subdirectories in the command blocks with your actual path to ensure successful simulation and synthesis.
 
 ---
 
-## 📘 Overview
+###  Introduction: Project Scope
 
-Modern SoC design consists of multiple steps:
-1. Modeling / RTL coding  
-2. RTL simulation  
-3. RTL refinement → synthesis  
-4. Gate-level simulation  
-5. Timing verification  
-6. Physical design preparation  
-7. Layout exploration  
-
-This repository provides an environment where you can walk through these stages using a compact SoC, without overwhelming complexity.
-
-The design uses:
-- **TL-Verilog** (converted to Verilog for synthesis)  
-- **Standard Verilog RTL**  
-- **Icarus Verilog** for simulation  
-- **Yosys** for synthesis  
-- **OpenSTA** for timing  
-- **(Optional) OpenROAD** for PnR  
-
-You can complete all core flows using only open-source tools.
+The **BabySoC** project is an educational, compact System-on-Chip (SoC) designed for hands-on hardware experimentation. It integrates a **RISC-V CPU core (RVMYTH)**, a high-frequency **Phase-Locked Loop (PLL)** clock multiplier, and a precision **10-bit Digital-to-Analog Converter (DAC)**. The core objective is to provide a robust platform for learning about reliable **digital-analog integration** and IP calibration, leveraging the Sky130 open-source technology.
 
 ---
 
-# 🏗️ 1. Repository Structure
+###  System Architecture Overview
 
-```
-VSDBabySoC/
-├── README.md
-├── LICENSE (optional)
-├── .gitignore
-│
-├── tools/
-│   ├── run_setup.sh
-│   ├── run_full_flow.sh
-│   └── environment_notes.md
-│
+The SoC is built around three critical intellectual property (IP) blocks:
+
+* **RVMYTH CPU**: The central digital processing unit, based on the **RISC-V** instruction set architecture, responsible for all computation.
+* **8x Multiplier PLL**: A fundamental analog circuit used to generate a stable, synchronized, and multiplied clock signal, crucial for the entire system's timing stability.
+* **10-bit DAC**: The interface between the digital domain (CPU output) and the external analog world (e.g., display or audio output), providing **high-resolution** signal conversion.
+
+![Alt text](/Images/pre_synthesis/intro.png)
+
+---
+
+###  Core Design Challenge
+
+The primary challenge addressed by this design flow is the creation of a **diminutive, open-source SoC** capable of performing digital RISC-V computation while simultaneously offering **robust clocking** and **direct analog interfacing**. This makes the design suitable for applications like simple TV/mobile subsystems built on the Sky130 process.
+
+---
+
+###  Essential Technical Concepts
+
+* **SoC (System-on-Chip)**: A single integrated circuit that packages all necessary electronic circuits and IPs for an electronic system.
+* **RVMYTH**: An **educational** RISC-V core optimized for small-scale embedded applications.
+* **PLL**: A circuit that performs **frequency synchronization and stabilization**, generating a reliable system clock.
+* **DAC**: The vital component that translates **digital data** into a corresponding **analog voltage or current** for real-world devices.
+
+---
+
+### 📂 Project Directory Structure
+
+The repository is structured logically to separate source code, compiled output, and intermediate files. Assuming the project resides at `/home/rushi14/VSDBabySoC`:
+
+```txt
+/home/rushi14/VSDBabySoC/
 ├── src/
-│   ├── include/
-│   └── module/
-│       ├── rvmyth.tlv
-│       ├── rvmyth.v
-│       ├── vsdbabysoc.v
-│       └── testbench.v
-│
-├── docs/
-│   └── figures/
-│       ├── overview-diagram.png          # (ADD IMAGE HERE)
-│       ├── block-structure.png           # (ADD IMAGE HERE)
-│       ├── presynth-waveform.png         # (ADD IMAGE HERE)
-│       ├── postsynth-waveform.png        # (ADD IMAGE HERE)
-│       └── openroad-floorplan.png        # (ADD IMAGE HERE)
-│
-├── openroad/
-│   ├── config/ (optional)
-│   └── results/
-│
-└── output/
-    ├── pre_synth_sim/
-    ├── post_synth_sim/
-    ├── sta/
-    └── synth/
+│   ├── include/          # Include files (e.g., global definitions)
+│   └── module/           # Verilog/SystemVerilog modules (IPs)
+└── output/               # Simulation and Synthesis results
+└── compiled_tlv/         # Output directory for TL-Verilog compilation
 ```
+![Alt text](/Images/pre_synthesis/1.png)
 
----
+##  TL-Verilog to Verilog Conversion for RVMYTH
 
-# 🧭 2. Design Architecture (High-Level)
+The RVMYTH core is often implemented in TL-Verilog (Transaction-Level Verilog), which must be converted to standard Verilog before simulation or synthesis. This conversion is handled by the SandPiper tool:
 
-The SoC is minimal by design. Its purpose is educational clarity—not performance.
-
-### SoC Components:
-- **RISC-V core** (TL-Verilog → Verilog)  
-- **PLL block** (simple model)  
-- **DAC** (behavioral model, 10-bit)  
-- **Soc wrapper**:
-  - connects core ↔ PLL ↔ DAC  
-  - exposes top-level IO for simulation  
-
-### High-Level ASCII Diagram
+### 1. Install/Update Prerequisites:
 
 ```
-                  +---------------------------+
-                  |          VSDBabySoC       |
-                  |                           |
-                  |   +---------+             |
-    clk_in -----> |   |  PLL    | ---> clk8x  |
-                  |   +---------+             |
-                  |         |                 |
-                  |         v                 |
-                  |   +----------+            |
-     instr bus <--|-- | RVMYTH    | --data--> |--> DAC_out
-                  |   +----------+            |
-                  |         |                 |
-                  |         v                 |
-                  |    +---------+            |
-                  |    |  DAC    |            |
-                  |    +---------+            |
-                  +---------------------------+
+# Step 1: Install python3-venv (if needed)
+sudo apt update
+sudo apt install python3-venv python3-pip
 ```
 
----
-
-# ⚙️ 3. Environment Setup
-
-### Install Python environment:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install --upgrade pip
+### 2. Setup Virtual Environment:
+```
+cd /home/rushi14/VSDBabySoC/
+python3 -m venv sp_env
+source sp_env/bin/activate
+```
+### 3. Install SandPiper:
+```
+pip install pyyaml click sandpiper-saas
 ```
 
-You may install additional tooling like:
-
-- `sandpiper-saas` for TLV  
-- Development helpers such as `click` or `pyyaml`
-
----
-
-# 🏁 4. TL-Verilog → Verilog Conversion
-
-If using TL-Verilog (recommended for the CPU core):
-
-```bash
-source .venv/bin/activate
-
-sandpiper-saas     -i src/module/rvmyth.tlv     -o src/module/rvmyth.v     --bestsv --noline -p verilog
+### 4. Execute Conversion:
+```
+sandpiper-saas -i ./src/module/*.tlv -o rvmyth.v --bestsv --noline -p verilog --outdir ./src/module/
 ```
 
-### Notes:
-- Always keep TLV and generated Verilog **separate**.
-- Avoid manual edits to generated Verilog.
-- Add generated files to `.gitignore` unless explicitly needed.
+### 5. Deactivate:
+```
+deactivate
+```
 
----
+This process generates the standard Verilog (rvmyth.v) netlist from the TL-Verilog source.
 
-# 🧪 5. RTL Simulation (Icarus Verilog)
+```
+ls src/module/
+rushi14ubuntumac:~/VSDBabySoC/src/module$ ls
+avsddac.v   pseudo_rand_gen.sv  rvmyth.tlv                       testbench.v
+avsdpll.v   pseudo_rand.sv      rvmyth.v                         vsdbabysoc.v
+clk_gate.v  rvmyth_gen.v        testbench.rvmyth.post-routing.v
 
-### Pre-synthesis Behavioral Simulation
+```
+## Design Simulation Workflow
+Simulation verifies the functional correctness and timing relationships of the design.
 
-```bash
+### 1. Pre-Synthesis Simulation
+Create the output directory and compile the testbench using Icarus Verilog (iverilog):
+```
+cd /home/rushi14/VSDBabySoC/
 mkdir -p output/pre_synth_sim
-
-iverilog -o output/pre_synth_sim/pre_sim.out     -I src/include -I src/module     src/module/testbench.v     src/module/vsdbabysoc.v     src/module/rvmyth.v
-
-./output/pre_synth_sim/pre_sim.out
-
-gtkwave output/pre_synth_sim/pre_sim.vcd
+iverilog -o /home/rushi14/VSDBabySoC/output/pre_synth_sim/pre_synth_sim.out -DPRE_SYNTH_SIM -I /home/rushi14/VSDBabySoC/src/include -I /home/rushi14/VSDBabySoC/src/module /home/rushi14/VSDBabySoC/src/module/testbench.v
 ```
+![Alt text](/Images/pre_synthesis/2.png)
 
-Add your waveform screenshot here:
+### 2. Running Simulation and Waveform Generation
+Execute the compiled simulation and generate the Value Change Dump (VCD) file:
 
 ```
-docs/figures/presynth-waveform.png
+cd output/pre_synth_sim
+./pre_synth_sim.out
 ```
 
----
+### 3. Waveform Analysis with GTKWave
+Visualize the generated signals by opening the VCD file in the GTKWave viewer:
+```
+gtkwave output/pre_synth_sim/pre_synth_sim.vcd
+```
+Key signals to observe are: CLK, reset, the digital DAC output 
 
-# 🏭 6. Synthesis Using Yosys
+### 4. DAC Analog Output Verification
+To accurately view the analog behavior of the DAC's output in simulation, the OUT signal should be switched to its Analog → Step display mode in GTKWave.
 
-From the `src/` directory:
+![Alt text](/Images/pre_synthesis/3.png)
 
-```bash
+This stepped waveform confirms the successful digital-to-analog conversion, where the discrete digital values from RV_TO_DAC are accurately represented as stepped analog voltages in the OUT signal, verifying the mixed-signal functionality.
+
+![Alt text](/Images/pre_synthesis/4.png)
+
+![Alt text](/Images/pre_synthesis/5.png)
+
+### ⚙️ Yosys Synthesis Flow
+Synthesis converts the validated Register-Transfer Level (RTL) code into a technology-specific gate-level netlist using the Yosys Open SYnthesis Suite.
+
+### 1. Launch Yosys
+Start the synthesis tool from the source directory:
+```
+cd /home/rushi14/VSDBabySoC/src
 yosys
 ```
 
-Inside Yosys:
+### 2. Load Technology Cell Libraries
+Import the necessary technology liberty files (.lib) for cell definitions (adjust the location of your Sky130 standard cell library if necessary):
 
-```tcl
-read_liberty -lib ../src/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
-read_verilog  -sv -I ../src/include               ../src/module/rvmyth.v               ../src/module/vsdbabysoc.v
+```
+# NOTE: Adjust path to your sky130 standard cell library (.lib)
+read_liberty -lib /home/rushi14/VLSI/sky130RTLDesignAndSynthesisWorkshop/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
+read_liberty -lib /home/rushi14/VSDBabySoC/src/lib/avsddac.lib /home/rushi14/VSDBabySoC/src/lib/avsdpll.lib
+```
+![Alt text](/Images/pre_synthesis/6.png)
+![Alt text](/Images/pre_synthesis/sandpiper_saas.png)
+![Alt text](/Images/pre_synthesis/7.png)
 
+### 3. Read Verilog Source Files
+Load all design modules, specifying SystemVerilog support (``-sv``) and all necessary include paths (-I):
+
+```
+read_verilog -sv -I /home/rushi14/VSDBabySoC/src/include/ -I /home/rushi14/VSDBabySoC/src/module/ /home/rushi14/VSDBabySoC/src/module/vsdbabysoc.v /home/rushi14/VSDBabySoC/src/module/clk_gate.v /home/rushi14/VSDBabySoC/src/module/rvmyth.v
+```
+![Alt text](/Images/pre_synthesis/8.png)
+
+### 4. Specify and Synthesize Top Module
+Run the core synthesis process and define the top module (``vsdbabysoc``):
+
+```
 synth -top vsdbabysoc
-
-dfflibmap -liberty ../src/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
-abc        -liberty ../src/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
-
-flatten
-clean -purge
-
-write_verilog ../output/synth/vsdbabysoc.synth.v
 ```
 
-Output netlist:
+![Alt text](/Images/pre_synthesis/9.png)
+
+### 5. Design Checks and Netlist Export
+Run a final integrity check and write the resulting gate-level netlist. Re-run ABC for technology mapping/optimization:
 
 ```
-output/synth/vsdbabysoc.synth.v
+check
+write_verilog vsdbabysoc_synth_net.v
+abc -liberty /home/rushi14/VSDBabySoC/src/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
 ```
+![Alt text](/Images/pre_synthesis/abc%20-liberty.png)
+![Alt text](/Images/pre_synthesis/10.png)
+
+### 6. Visualization (Optional)
+Visualize the synthesized gate-level netlist using Graphviz:
+```
+show vsdbabysoc
+```
+![Alt text](/Images/pre_synthesis/11.png)
+---
+
+##  Post-Synthesis of VSDBabySoC: Technology Mapping and Verification
+
+This guide outlines the complete Yosys script and steps necessary to perform technology mapping and gate-level optimization on the **VSDBabySoC** design, followed by a post-synthesis functional verification.
+
+**Directory Path Note:** All commands are configured for the base path: `/home/rushi14/VSDBabySoC`. Please substitute this path with your project location if different.
 
 ---
 
-# 🔬 7. Gate-Level Simulation (GLS)
+### 1. Launch Yosys
+
+Start the Yosys synthesis tool from the command line. This opens the Yosys interactive shell, which is necessary for the following synthesis commands.
 
 ```bash
-mkdir -p output/post_synth_sim
-
-iverilog -o output/post_synth_sim/post_sim.out     -DPOST_SYNTH_SIM     -I src/include     output/synth/vsdbabysoc.synth.v     src/module/testbench.v
-
-./output/post_synth_sim/post_sim.out
-
-gtkwave output/post_synth_sim/post_sim.vcd
+cd /home/rushi14/VSDBabySoC/src
+yosys
 ```
+![Alt text](/Images/post%20synthesis/1.png)
 
-Add your GLS waveform:
+### 2. Read All Verilog Modules
+All design files must be loaded into Yosys's internal data structure. It's often cleaner to load all files together, but here we separate them for clarity as shown in the original process.
 
+#### A. Read the Main Module
 ```
-docs/figures/postsynth-waveform.png
+read_verilog /home/rushi14/VSDBabySoC/src/module/vsdbabysoc.v
 ```
+![Alt text](/Images/post%20synthesis/2.png)
 
----
-
-# ⏱️ 8. Static Timing Analysis (OpenSTA)
-
-Example `vsdbabysoc.sdc`:
+#### B. Read Additional Modules with Include Paths
+The -I flag ensures the compiler finds necessary header files and modules (like the RVMYTH core and clock gate) inside the `src/include` directory.
 
 ```
-create_clock -period 10 [get_ports clk]
-set_input_delay 1 -clock clk [all_inputs]
-set_output_delay 1 -clock clk [all_outputs]
+read_verilog -I /home/rushi14/VSDBabySoC/src/include/ /home/rushi14/VSDBabySoC/src/module/rvmyth.v
+
+read_verilog -I /home/rushi14/VSDBabySoC/src/include/ /home/rushi14/VSDBabySoC/src/module/clk_gate.v
 ```
+![Alt text](/Images/post%20synthesis/3.png)
 
-Run in OpenSTA:
-
-```tcl
-read_liberty ./timing/sky130_fd_sc_hd__tt_025C_1v80.lib
-read_verilog ../output/synth/vsdbabysoc.synth.v
-read_sdc vsdbabysoc.sdc
-link_design vsdbabysoc
-
-report_checks -path_delay min_max
-report_worst_slack -max
-report_wns
-report_tns
-```
-
----
-
-# 🧱 9. Preparing for Physical Design (OpenROAD)
-
-Required inputs:
-- Netlist  
-- Liberty  
-- LEF  
-- SDC  
-- Floorplan constraints  
-
-Suggested layout:
+### 3. Load Liberty Cell Libraries
+Load the timing and function models for all required cells: the analog IP blocks (PLL, DAC) and the Sky130 standard cell library.
 
 ```
-openroad/
-├── config/
-│   ├── vsdbabysoc.tcl
-│   ├── pdn.tcl
-│   ├── placement.tcl
-│   └── global_route.tcl
-└── results/
+read_liberty -lib /home/rushi14/VSDBabySoC/src/lib/avsdpll.lib /home/rushi14/VSDBabySoC/src/lib/avsddac.lib /home/rushi14/VSDBabySoC/src/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
 ```
+![Alt text](/Images/post%20synthesis/4.png)
 
-Add floorplan image:
+### 4. Synthesize and Set Top Module
+This command executes the generic synthesis flow, performing elaboration and optimization before technology mapping.
 
 ```
-docs/figures/openroad-floorplan.png
+synth -top vsdbabysoc
+```
+![Alt text](/Images/post%20synthesis/5.png)
+
+### 5. Map Flip-Flops to Standard Cells
+All registers (DFFs) instantiated in the RTL must be converted to the specific flip-flop cells available in the technology library.
+```
+dfflibmap -liberty /home/rushi14/VSDBabySoC/src/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
+```
+![Alt text](/Images/post%20synthesis/6.png)
+
+### 6. Technology Mapping and Optimization with ABC
+The ABC tool is invoked for advanced logic optimization and mapping to the standard cells defined in the Sky130 library. The complex script applies a sequence of optimizations (retiming, structural correlation, don't care analysis) for optimal area and timing.
+
+```
+abc -liberty /home/rushi14/VSDBabySoC/src/lib/sky130_fd_sc_hd__tt_025C_1v80.lib -script +strash;scorr;ifraig;retime{D};strash;dch,-f;map,-M,1{D}
+```
+![Alt text](/Images/post%20synthesis/7,8.png)
+
+### 7. Post-Processing Cleanup
+These steps finalize the netlist structure for downstream physical design tools.
+
+- Flatten the Hierarchy
+    ```
+    flatten
+    ```
+    ![Alt text](/Images/post%20synthesis/7,8.png)
+
+- Set Undefined Signals to Zero (Crucial for preventing floating nets)
+    ```
+    setundef -zero
+    ```
+   ![Alt text](/Images/post%20synthesis/9.png) 
+
+- Clean Unused Wires and Cells
+
+    ```
+    clean -purge
+    ```
+    ![Alt text](/Images/post%20synthesis/10.png) 
+
+### 8. Final Netlist Generation
+
+- Print Synthesis Statistics 
+    ```
+    stat
+    ```
+    This provides metrics like cell count and gate count after optimization.
+    ![Alt text](/Images/post%20synthesis/11.png) 
+
+- Write the Synthesized Verilog Netlist The final gate-level netlist, ready for physical design, is exported.
+
+    ```
+    write_verilog -noattr /home/rushi14/VSDBabySoC/src/module/vsdbabysoc.synth.v
+    ```
+    ![Alt text](/Images/post%20synthesis/12.png) 
+
+### Post-Synthesis Simulation and Waveform Verification
+The synthesized netlist must be functionally verified against the original RTL.
+
+#### Step 1: Compile the Testbench
+You must reference the newly created gate-level netlist (`vsdbabysoc.synth.v`), along with the Sky130 primitive and standard cell models, for the testbench to compile successfully.
+
+```
+cd /home/rushi14/VSDBabySoC/
+iverilog -o /home/rushi14/VSDBabySoC/output/post_synth_sim.out -DPOST_SYNTH_SIM -DFUNCTIONAL -DUNIT_DELAY=#1 -I /home/rushi14/VSDBabySoC/src/include/ -I /home/rushi14/VSDBabySoC/src/module/ /home/rushi14/VSDBabySoC/src/module/testbench.v
+```
+Notes
+```
+(-DPOST_SYNTH_SIM)  	Switches the testbench to look for the gate-level netlist.
+```
+```
+(-DFUNCTIONAL)  	Uses behavioral models for standard cells (for faster, functional verification)
+```
+```
+(-DUNIT_DELAY=#1)	    Assigns a minimal unit delay to gates.
+```
+```
+(-I /home/rushi14/VSDBabySoC/src/include)   	Adds the include path.
+```
+```
+(/home/rushi14/VSDBabySoC/src/module/testbench.v)   	The test harness for the design.
 ```
 
----
+#### Step 2 & 3: Run the Simulation
+Navigate to the output directory and execute the compiled binary.
+```
+cd output/
+./post_synth_sim.out
+```
 
-# 🧯 10. Troubleshooting
+![Alt text](/Images/post%20synthesis/13.png)
+#### Step 4: View the Waveforms in GTKWave
+```
+gtkwave post_synth_sim.vcd
+```
+![Alt text](/Images/post%20synthesis/14.png)
 
-### Yosys Issues
+### Comparing Pre-Synthesis and Post-Synthesis Output
+To validate the synthesis quality, the key signals from the pre-synthesis RTL simulation must be compared with the post-synthesis gate-level simulation.
 
-| Issue | Cause | Solution |
-|------|-------|----------|
-| Duplicate modules | TLV + Verilog mixed | Include only one version |
-| Lib parsing error | Comments in .lib | Replace `//` with `/* */` |
-| Unknown cell | Missing liberty | Verify file paths |
+![Alt text](/Images/post%20synthesis/15.png)
+![Alt text](/Images/post%20synthesis/16.png)
 
-### Icarus Issues
-- Remove `.lib` and `.lef` from simulator inputs  
-- Keep testbench synthesizable  
+The comparison of signal outputs (specifically the RV_TO_DAC D 9:0 values and the OUT signal) confirms functional equivalence:
 
-### OpenSTA Issues
-- Missing clock definitions  
-- Incorrect SDC paths  
-- Liberty formatting errors  
-
-
-
-
----
-
-# 🎯 Conclusion
-
-This repository provides a guided, structured, and practical pathway for exploring SoC design using open-source tools—from RTL to synthesis, timing, and physical design preparation.
-
-Feel free to extend this further with automation scripts, custom modules, and optimized build flows.
+The outputs match exactly, confirming that the functionality is preserved across the synthesis flow. This validates that the synthesized netlist is functionally correct and ready for the next stage, such as Place and Route.
