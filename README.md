@@ -350,3 +350,98 @@ To validate the synthesis quality, the key signals from the pre-synthesis RTL si
 The comparison of signal outputs (specifically the RV_TO_DAC D 9:0 values and the OUT signal) confirms functional equivalence:
 
 The outputs match exactly, confirming that the functionality is preserved across the synthesis flow. This validates that the synthesized netlist is functionally correct and ready for the next stage, such as Place and Route.
+
+---
+
+## VSDBabySoC basic timing analysis
+
+This repository documents the System-on-Chip (SoC) physical design implementation for the `VSDBabySoC` design, starting from a pre-synthesized gate-level netlist using the OpenLane flow (v0.21) and the Sky130 Process Design Kit (PDK).
+
+The primary objective is to achieve Static Timing Analysis (STA) closure by successfully running the Physical Design (PD) steps.
+
+### 1. Environment Setup & Launch
+This flow requires the OpenLane tool and Docker. We use the interactive mode to manage the flow steps sequentially.
+
+#### A. Launch the OpenLane Tcl Interpreter
+The flow is run by executing the flow.tcl script in interactive mode within the Docker container.
+
+1. Navigate to the OpenLane Root Directory:
+
+    ```
+    cd /home/vsduser/Desktop/work/tools/openlane_working_dir/openlane
+    ```
+
+2. Launch the Flow: Execute the flow script (using docker as the assumed alias for container launch) to enter the Tcl interactive session.
+
+    ```
+    docker
+     
+    ./flow.tcl -interactive
+    ```
+![Alt text](/Images/STA/docker.JPG)
+
+3. Load the Package: Once the Tcl prompt is active (after the banner), load the OpenLane library.
+
+    ```
+    package require openlane 0.9
+    ```
+![Alt text](/Images/STA/1.JPG)
+
+### 2. Design Migration & Configuration
+The VSDBabySoC project was migrated from a custom synthesis environment, requiring a specific setup to bypass the standard OpenLane synthesis step and correctly define design constraints.
+
+#### A. Design Folder Structure
+The essential files were placed into the `designs/vsdbabysoc/ `folder:
+    
+> [!NOTE] 🚨 **IMPORTANT: PATH CONFIGURATION**
+> Throughout this guide, the commands assume you are operating within your specific VM/Codespace environment where the OpenLane directory is located at:
+> 
+> `/home/vsduser/Desktop/work/tools/openlane_working_dir/openlane`
+> 
+> **If you are running this flow on a different system (e.g., a local machine or a different VM setup), you MUST replace this path with the absolute path to your local OpenLane installation.**
+
+`designs/vsdbabysoc/src/`: Contains the synthesized netlist (`vsdbabysoc_synth.v`) and the timing constraints file (`vsdbabysoc.sdc`).
+
+`designs/vsdbabysoc/config.json`: This configuration file was manually created to define the run parameters, as OpenLane v0.21 requires a JSON file format.
+
+### B. Configuration File (`config.json`)
+The following settings were defined to ensure the flow starts from the netlist and includes aggressive optimization for STA closure.
+
+```
+{
+    "DESIGN_NAME": "vsdbabysoc",
+    "CLOCK_PORT": "clk",
+    "CLOCK_PERIOD": "10.0", 
+    
+    "FP_CORE_UTIL": 40,
+    "FP_ASPECT_RATIO": 1.0,
+
+    // --- Starting from Synthesized Netlist ---
+    "SYNTH_READ_VERILOGS": 0,
+    "NETLIST_FILE": "dir::src/vsdbabysoc_synth.v",
+    "DESIGN_IS_CORE": 0,
+
+    // --- Timing & Constraints ---
+    "PNR_SDC_FILE": "dir::src/vsdbabysoc.sdc",
+
+    // --- Aggressive Optimization for STA Fix ---
+    "SYNTH_STRATEGY": "DELAY 3",
+    "SYNTH_SIZING": true,
+    "GLB_RESIZER_DESIGN_OPTIMIZATIONS": true,
+    "GLB_RESIZER_TIMING_OPTIMIZATIONS": true
+}
+
+```
+
+### 3. Physical Design Flow Steps
+The flow starts from the `prep` stage, which loads the configuration and prepares the design environment.
+
+#### A. Preparation
+The `prep` command loads the `config.json` file and sets up the run environment.
+
+```
+prep -design vsdbabysoc -tag flow_fix -overwrite
+```
+
+![Alt text](/Images/STA/2.JPG)
+
